@@ -755,6 +755,21 @@ namespace kotte
         };
     }
 
+    // Finds whether collision_bounds overlaps any TileType::wall cell, the
+    // same test tiles_overlapping already powers for rendering (see
+    // render()'s visible_tiles).
+    bool Application::collision_bounds_overlap_wall(Rectangle collision_bounds) const noexcept{
+        const TileRange tiles = map_.tiles_overlapping(collision_bounds, tile_width_, tile_height_);
+        for(int row = tiles.first_row; row < tiles.past_last_row; ++row){
+            for(int column = tiles.first_column; column < tiles.past_last_column; ++column){
+                if(map_.at(column, row).type == TileType::wall){
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     bool Application::entity_movement_is_blocked(
         EntityHandle moving_entity_handle,
         Vector2 proposed_position){
@@ -773,6 +788,14 @@ namespace kotte
             || proposed_collision_bounds.y + proposed_collision_bounds.height > walkable.y + walkable.height;
         if(leaves_room){
             ++collision_diagnostics_.boundary_blocks;
+            return true;
+        }
+
+        // The outer ring is covered by leaves_room above; this also blocks
+        // interior wall tiles the level's "wall" layer places away from
+        // the border.
+        if(collision_bounds_overlap_wall(proposed_collision_bounds)){
+            ++collision_diagnostics_.wall_blocks;
             return true;
         }
 
