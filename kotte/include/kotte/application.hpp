@@ -32,7 +32,7 @@ namespace kotte
         std::size_t unique_candidates = 0;
         std::size_t exact_tests = 0;
         std::size_t contacts = 0;
-        std::size_t boundary_blocks = 0;
+        std::size_t wall_blocks = 0;
         std::size_t blocked_moves = 0;
         std::size_t enemy_turns = 0;
     };
@@ -116,7 +116,7 @@ namespace kotte
         [[nodiscard]] const Entity& player() const noexcept;
         [[nodiscard]] Rectangle entity_world_bounds(const Entity& entity) const noexcept;
         [[nodiscard]] Rectangle entity_collision_bounds(const Entity& entity) const noexcept;
-        [[nodiscard]] Rectangle walkable_world_bounds() const noexcept;
+        [[nodiscard]] bool collision_bounds_overlap_wall(Rectangle collision_bounds) const noexcept;
         [[nodiscard]] bool entity_movement_is_blocked(
             EntityHandle moving_entity_handle,
             Vector2 proposed_position);

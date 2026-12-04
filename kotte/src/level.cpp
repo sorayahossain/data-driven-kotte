@@ -12,6 +12,7 @@ namespace kotte
 {
     constexpr std::string_view entities_layer_identifier = "entities";
     constexpr std::string_view crates_layer_identifier = "crates";
+    constexpr std::string_view wall_layer_identifier = "wall";
     constexpr std::string_view player_identifier = "player";
     constexpr std::string_view enemy_identifier = "enemy";
 
@@ -36,6 +37,28 @@ namespace kotte
         }
     }
 
+    // Reads every non-zero cell of an IntGrid layer into tile positions. The
+    // CSV covers every cell LDtk knows about, partial ones included, row by
+    // row with __cWid cells per row.
+    [[nodiscard]] std::vector<TilePosition> read_intgrid_positions(
+        const Level& level, const nlohmann::json& layer, std::string_view what){
+        const int csv_columns = layer.at("__cWid").get<int>();
+        const nlohmann::json& cells = layer.at("intGridCsv");
+
+        std::vector<TilePosition> positions;
+        for(std::size_t index = 0; index < cells.size(); ++index){
+            if(cells[index].get<int>() == 0){
+                continue;
+            }
+
+            const int cell = static_cast<int>(index);
+            const TilePosition position{cell % csv_columns, cell / csv_columns};
+            require_inside(level, position, what);
+            positions.push_back(position);
+        }
+        return positions;
+    }
+
     Level Level::from_ldtk(const nlohmann::json& project){
         const nlohmann::json& ldtk_level = ldtk::first_level(project);
         const nlohmann::json& layers = ldtk_level.at("layerInstances");
@@ -43,12 +66,17 @@ namespace kotte
             layers, "__identifier", entities_layer_identifier);
         const nlohmann::json& crates_layer = ldtk::find_by_identifier(
             layers, "__identifier", crates_layer_identifier);
+        const nlohmann::json& wall_layer = ldtk::find_by_identifier(
+            layers, "__identifier", wall_layer_identifier);
 
-        // Both layers must share one grid, or an entity's cell would not be
-        // the same tile as the crate cell with the same coordinates.
+        // All three layers must share one grid, or an entity's cell would
+        // not be the same tile as the crate/wall cell with the same
+        // coordinates.
         const int grid_size = crates_layer.at("__gridSize").get<int>();
-        if(grid_size <= 0 || entities_layer.at("__gridSize").get<int>() != grid_size){
-            throw std::runtime_error{"LDtk layers 'entities' and 'crates' must use the same grid size"};
+        if(grid_size <= 0
+            || entities_layer.at("__gridSize").get<int>() != grid_size
+            || wall_layer.at("__gridSize").get<int>() != grid_size){
+            throw std::runtime_error{"LDtk layers 'entities', 'crates' and 'wall' must use the same grid size"};
         }
 
         Level level;
@@ -58,20 +86,8 @@ namespace kotte
             throw std::runtime_error{"LDtk level is smaller than one grid cell"};
         }
 
-        // The CSV covers every cell LDtk knows about, partial ones included,
-        // row by row with __cWid cells per row.
-        const int csv_columns = crates_layer.at("__cWid").get<int>();
-        const nlohmann::json& crate_cells = crates_layer.at("intGridCsv");
-        for(std::size_t index = 0; index < crate_cells.size(); ++index){
-            if(crate_cells[index].get<int>() == 0){
-                continue;
-            }
-
-            const int cell = static_cast<int>(index);
-            const TilePosition position{cell % csv_columns, cell / csv_columns};
-            require_inside(level, position, "Crate");
-            level.crates.push_back(position);
-        }
+        level.crates = read_intgrid_positions(level, crates_layer, "Crate");
+        level.walls = read_intgrid_positions(level, wall_layer, "Wall");
 
         bool player_found = false;
         for(const nlohmann::json& instance : entities_layer.at("entityInstances")){

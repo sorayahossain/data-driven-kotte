@@ -223,15 +223,6 @@ namespace kotte
             try_move_player({0.0f, displacement.y});
         }
 
-        const Rectangle player_bounds = entity_collision_bounds(player_entity);
-        const Vector2 bounds_offset = player_entity.world_position - Vector2{player_bounds.x, player_bounds.y};
-        const Rectangle walkable = walkable_world_bounds();
-        const Vector2 minimum_position{walkable.x + bounds_offset.x, walkable.y + bounds_offset.y};
-        const Vector2 maximum_position{
-            walkable.x + walkable.width - bounds_offset.x,
-            walkable.y + walkable.height};
-        player_entity.world_position = Vector2Clamp(player_entity.world_position, minimum_position, maximum_position);
-
         const Rectangle new_world_bounds = entity_world_bounds(player_entity);
         spatial_grid_.update(player_handle_, old_world_bounds, new_world_bounds);
     }
@@ -745,14 +736,19 @@ namespace kotte
         return {top_left.x, top_left.y, size.x, size.y};
     }
 
-    // The floor inside the one-tile wall ring around the map.
-    Rectangle Application::walkable_world_bounds() const noexcept{
-        return {
-            static_cast<float>(tile_width_),
-            static_cast<float>(tile_height_),
-            static_cast<float>((map_.width() - 2) * tile_width_),
-            static_cast<float>((map_.height() - 2) * tile_height_)
-        };
+    // Finds whether collision_bounds overlaps any TileType::wall cell, the
+    // same test tiles_overlapping already powers for rendering (see
+    // render()'s visible_tiles).
+    bool Application::collision_bounds_overlap_wall(Rectangle collision_bounds) const noexcept{
+        const TileRange tiles = map_.tiles_overlapping(collision_bounds, tile_width_, tile_height_);
+        for(int row = tiles.first_row; row < tiles.past_last_row; ++row){
+            for(int column = tiles.first_column; column < tiles.past_last_column; ++column){
+                if(map_.at(column, row).type == TileType::wall){
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     bool Application::entity_movement_is_blocked(
@@ -761,18 +757,13 @@ namespace kotte
         Entity proposed_entity = entity(moving_entity_handle);
         proposed_entity.world_position = proposed_position;
 
-        // Room walls are a simple boundary rule in the current map. Test the
-        // collision footprint directly before asking the grid about entities:
-        // visual bounds can stand taller than a tile and legitimately overlap
-        // a wall's tile row above the entity without a real contact.
+        // Test the collision footprint directly before asking the grid about
+        // entities: visual bounds can stand taller than a tile and
+        // legitimately overlap a wall's tile row above the entity without a
+        // real contact.
         const Rectangle proposed_collision_bounds = entity_collision_bounds(proposed_entity);
-        const Rectangle walkable = walkable_world_bounds();
-        const bool leaves_room = proposed_collision_bounds.x < walkable.x
-            || proposed_collision_bounds.y < walkable.y
-            || proposed_collision_bounds.x + proposed_collision_bounds.width > walkable.x + walkable.width
-            || proposed_collision_bounds.y + proposed_collision_bounds.height > walkable.y + walkable.height;
-        if(leaves_room){
-            ++collision_diagnostics_.boundary_blocks;
+        if(collision_bounds_overlap_wall(proposed_collision_bounds)){
+            ++collision_diagnostics_.wall_blocks;
             return true;
         }
 
